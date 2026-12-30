@@ -104,8 +104,9 @@ cask "spacelabel" do
       * run `spacelabel install` to start the menu-bar agent at login;
       * run `spacelabel completion install` to enable shell tab-completion
         (zsh/bash/fish) -- Homebrew casks can't install completions automatically;
-      * to enable click-to-switch, grant Accessibility to "spacelabel" under
-        System Settings -> Privacy & Security -> Accessibility.
+      * to enable click-to-switch on macOS 26, grant Accessibility to "spacelabel"
+        under System Settings -> Privacy & Security -> Accessibility. Click-to-switch
+        is not available on macOS 27.3 yet.
     An ad-hoc signature's cdhash changes each release, so the Accessibility grant must
     be re-approved after an upgrade. If first launch is blocked by Gatekeeper:
     right-click -> Open, or `xattr -dr com.apple.quarantine "#{appdir}/spacelabel.app"`.

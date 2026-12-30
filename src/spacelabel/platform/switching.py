@@ -53,6 +53,7 @@ __all__ = [
     "parse_desktop_binding",
     "post_switch",
     "symbolic_hotkey_id",
+    "trust_report",
 ]
 
 log = logging.getLogger(__name__)
@@ -86,6 +87,8 @@ _PARAM_MODIFIERS = 2
 #: value of ``kAXTrustedCheckOptionPrompt`` (the constant symbol is not exported to
 #: PyObjC on Tahoe, so the string is used directly).
 _AX_PROMPT_OPTION = "AXTrustedCheckOptionPrompt"
+_AX_TARGET_OPTION_SYMBOL = "kAXTrustedCheckOptionTargetBundleIdentifier"
+_AX_ALL_APPLICATIONS_SYMBOL = "kAXTrustedCheckTargetAllApplications"
 
 #: ``com.apple.symbolichotkeys`` preference domain + the top-level key.
 _SYMBOLIC_HOTKEYS_DOMAIN = "com.apple.symbolichotkeys"
@@ -241,6 +244,80 @@ def accessibility_trusted(*, prompt: bool = False) -> bool:
     return bool(is_trusted())
 
 
+class SwitchPermission(enum.Enum):
+    """What macOS lets this process do toward posting the "Switch to Desktop N" shortcut.
+
+    ``GRANTED`` -- it may post key events that the system acts on. ``APPS_ONLY`` -- it
+    holds a per-app grant: its key events reach the chosen apps as typing and never
+    trigger a system shortcut. ``MISSING`` -- it may post nothing.
+    """
+
+    GRANTED = "granted"
+    APPS_ONLY = "apps_only"
+    MISSING = "missing"
+
+
+def has_override_permission_model() -> bool:
+    """Return whether macOS scopes synthetic input per target app (feature-detected)."""
+    return _AX_TARGET_OPTION_SYMBOL in _load_ax_functions()
+
+
+def switch_permission(*, prompt: bool = False) -> SwitchPermission:
+    """Classify this process's permission to post the switch shortcut.
+
+    ``prompt=True`` shows the Accessibility prompt where macOS grants synthetic input as
+    one Accessibility permission. Where it scopes the grant per target app, the check is
+    silent and nothing is requested.
+    """
+    if not has_override_permission_model():
+        if accessibility_trusted(prompt=prompt):
+            return SwitchPermission.GRANTED
+        return SwitchPermission.MISSING
+    if _post_event_access():
+        return SwitchPermission.GRANTED
+    if accessibility_trusted():
+        return SwitchPermission.APPS_ONLY
+    return SwitchPermission.MISSING
+
+
+def _post_event_access() -> bool:
+    try:
+        import Quartz
+
+        check = Quartz.CGPreflightPostEventAccess
+    except (ImportError, AttributeError) as exc:
+        log.warning("CoreGraphics post-event access check unavailable: %s", exc)
+        return False
+    return bool(check())
+
+
+def trust_report() -> dict[str, bool | None]:
+    """Return every silent permission check this process can make (``None``: unavailable)."""
+    report: dict[str, bool | None] = {
+        "accessibility": None,
+        "accessibility_all_applications": None,
+        "post_events": None,
+    }
+    funcs = _load_ax_functions()
+    is_trusted = funcs.get("AXIsProcessTrusted")
+    if is_trusted is not None:
+        report["accessibility"] = bool(is_trusted())
+    with_options = funcs.get("AXIsProcessTrustedWithOptions")
+    target_option = funcs.get(_AX_TARGET_OPTION_SYMBOL)
+    all_applications = funcs.get(_AX_ALL_APPLICATIONS_SYMBOL)
+    if with_options is not None and target_option is not None and all_applications is not None:
+        report["accessibility_all_applications"] = bool(
+            with_options({target_option: all_applications})
+        )
+    try:
+        import Quartz
+
+        report["post_events"] = bool(Quartz.CGPreflightPostEventAccess())
+    except (ImportError, AttributeError) as exc:
+        log.debug("CGPreflightPostEventAccess unavailable: %s", exc)
+    return report
+
+
 def post_switch(binding: KeyBinding) -> bool:
     """Post the synthetic key-down/up pair for ``binding`` via ``CGEventPost``.
 
@@ -347,6 +424,11 @@ def _load_ax_functions() -> dict[str, Any]:
         try:
             bundle = objc.loadBundle("HIServices", {}, bundle_path=path)
             objc.loadBundleFunctions(bundle, _AX_FUNCS, specs)
+            objc.loadBundleVariables(
+                bundle,
+                _AX_FUNCS,
+                [(_AX_TARGET_OPTION_SYMBOL, b"@"), (_AX_ALL_APPLICATIONS_SYMBOL, b"@")],
+            )
         except Exception as exc:
             log.debug("could not load HIServices bundle at %s: %s", path, exc)
             continue

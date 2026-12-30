@@ -18,6 +18,7 @@ import contextlib
 import fcntl
 import logging
 import os
+import platform
 import sys
 import time
 import traceback
@@ -185,6 +186,10 @@ _SETTINGS_URL_ACCESSIBILITY = (
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 )
 _SETTINGS_URL_KEYBOARD = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
+_SWITCH_UNAVAILABLE_REASON = (
+    "not available on this version of macOS yet; a later spacelabel release is planned "
+    "to restore it."
+)
 
 
 def _agent_log_dir(paths: store.StorePaths) -> Path | None:
@@ -199,6 +204,42 @@ def _agent_log_dir(paths: store.StorePaths) -> Path | None:
     from spacelabel import install as install_mod
 
     return None if install_mod._is_default_store(paths.config_file) else paths.directory
+
+
+def _log_environment() -> None:
+    if not log.isEnabledFor(logging.DEBUG):
+        return
+    from Foundation import NSBundle, NSProcessInfo
+
+    from spacelabel.agent import menubar
+    from spacelabel.platform import switching
+
+    log.debug(
+        "environment: macOS %s, Python %s, PyObjC %s, bundle %s, cdhash %s, "
+        "mediated menu bar %s, activation keys noted %s, permissions %s",
+        NSProcessInfo.processInfo().operatingSystemVersionString(),
+        platform.python_version(),
+        objc.__version__,
+        NSBundle.mainBundle().bundleIdentifier(),
+        switching.code_signature_hash(),
+        menubar.menu_bar_is_mediated(),
+        menubar.key_noting_installed(),
+        switching.trust_report(),
+    )
+
+
+def create_application() -> Any:
+    """Create the application object as the class that notes status-item activation keys."""
+    from spacelabel.agent import menubar
+
+    app = menubar.KeyNotingApplication.sharedApplication()
+    if not menubar.key_noting_installed():
+        log.warning(
+            "the application object is %s: a keyboard activation of the pill row "
+            "cannot be told from a click",
+            type(app).__name__,
+        )
+    return app
 
 
 def run_agent(
@@ -250,7 +291,7 @@ def run_agent(
 
         install_mod.refresh_plist_if_stale()
 
-    app = NSApplication.sharedApplication()
+    app = create_application()
     delegate = AppDelegate.alloc().initWithConfigPath_(config_path)
     # Keep the lock file handle alive for the process lifetime via the delegate.
     delegate.retainLockHandle_(lock_handle)
@@ -267,6 +308,7 @@ def run_agent(
         "managed" if managed else "foreground",
         store.StorePaths.resolve(config_path).config_file,
     )
+    _log_environment()
     # installInterrupt=True wires a SIGINT handler so Ctrl-C stops the AppKit run
     # loop during a foreground/dev run (the LaunchAgent stops via the menu Quit).
     AppHelper.runEventLoop(installInterrupt=True)
@@ -958,12 +1000,31 @@ class AppDelegate(NSObject):
             self._refresh()
             return
         ordinal = labeling.assign_ordinals(spaces)[id(target)]
-        if not switching.accessibility_trusted(prompt=not self._ax_prompted):
-            self._ax_prompted = True
-            self._disable_click_to_switch(
-                self._accessibility_reason(),
-                settings_url=_SETTINGS_URL_ACCESSIBILITY,
+        if log.isEnabledFor(logging.DEBUG):
+            log.debug(
+                "click-to-switch: target uuid=%r display=%s id64=%s is Desktop %d; permissions %s",
+                target.uuid,
+                target.display_uuid,
+                target.id64,
+                ordinal,
+                switching.trust_report(),
             )
+        permission = switching.switch_permission(prompt=not self._ax_prompted)
+        if permission is not switching.SwitchPermission.GRANTED:
+            self._ax_prompted = True
+            override_model = switching.has_override_permission_model()
+            log.debug(
+                "click-to-switch: permission is %s (override model: %s)",
+                permission.value,
+                override_model,
+            )
+            if override_model:
+                self._disable_click_to_switch(_SWITCH_UNAVAILABLE_REASON)
+            else:
+                self._disable_click_to_switch(
+                    self._accessibility_reason(),
+                    settings_url=_SETTINGS_URL_ACCESSIBILITY,
+                )
             return
         # Trusted: checkpoint our code identity so a LATER failed check can tell a
         # stale grant (cdhash rotated by an app update — item L) from a missing one.
@@ -989,6 +1050,12 @@ class AppDelegate(NSObject):
         # display is focused. Checked LAST so a denied-AX / disabled-shortcut blocker
         # surfaces first instead of being masked by the focus notice.
         active_uuid = self._active_display_uuid()
+        log.debug(
+            "click-to-switch: shortcut key code %d flags 0x%x; active display %s",
+            binding.key_code,
+            binding.modifier_flags,
+            active_uuid,
+        )
         if not switching.is_switchable_target(target.display_uuid, active_uuid):
             log.warning(
                 "click-to-switch: Space (uuid=%r id64=%s) is on display %s, not the active "
@@ -1006,6 +1073,12 @@ class AppDelegate(NSObject):
         # home); home with neither is a no-op, not an orphan (see classify_switch).
         home_id = next((s.id64 for s in spaces if s.display_uuid == active_uuid), 0)
         origin_id = self._read_current_space_id(active_uuid)
+        log.debug(
+            "click-to-switch: before posting, current id64=%s, Desktop 1 id64=%s, target id64=%s",
+            origin_id,
+            home_id,
+            target.id64,
+        )
         if switching.post_switch(binding):
             log.info(
                 "posted “Switch to Desktop %d” for Space (uuid=%r id64=%s)", ordinal, uuid, id64
@@ -1123,9 +1196,17 @@ class AppDelegate(NSObject):
                 observed = self._read_current_space_id(active_uuid)  # None if 0 / unreadable
                 if observed == target_id:
                     saw_target = True
+                log.debug(
+                    "switch verify poll %d of %d: current id64=%s, target id64=%s",
+                    polls,
+                    _SWITCH_VERIFY_MAX_POLLS,
+                    observed,
+                    target_id,
+                )
                 # Success confirmed early from a HELD target (two consecutive reads) — then
                 # stop, so a later navigation isn't read as this switch's result (#3).
                 if observed is not None and observed == target_id and prev_obs == target_id:
+                    log.debug("switch verify: Desktop %d held, confirmed", ordinal)
                     _stop(timer)
                     self._clear_switch_failure_notice()
                     return
@@ -1148,6 +1229,12 @@ class AppDelegate(NSObject):
                     home_id=home_id,
                     origin_id=origin_id,
                     saw_target=saw_target,
+                )
+                log.debug(
+                    "switch verify: settled on id64=%s, target seen %s, outcome %s",
+                    settled,
+                    saw_target,
+                    outcome.value,
                 )
                 if outcome is switching.SwitchOutcome.CONFIRMED:
                     _stop(timer)

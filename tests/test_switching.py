@@ -9,6 +9,8 @@ exercised live (Phase 6), not here. Fixtures mirror the real reference-machine l
 
 from __future__ import annotations
 
+import pytest
+
 from spacelabel.platform.switching import (
     KeyBinding,
     SwitchOutcome,
@@ -213,3 +215,218 @@ def test_classify_switch_confirmed_takes_precedence_over_bounce_evidence():
     # wins over the reverted check regardless of evidence, so no spurious failure notice.
     outcome = _classify(target_id=1, observed_id=1, home_id=1, origin_id=2541, saw_target=True)
     assert outcome is SwitchOutcome.CONFIRMED
+
+
+def _fake_ax(monkeypatch, funcs):
+    from spacelabel.platform import switching
+
+    monkeypatch.setattr(switching, "_AX_FUNCS", funcs)
+    monkeypatch.setattr(switching, "_AX_LOADED", True)
+
+
+def test_trust_report_reads_all_three_checks(monkeypatch):
+    import Quartz
+
+    from spacelabel.platform import switching
+
+    asked: list[dict[str, str]] = []
+
+    def with_options(options):
+        asked.append(options)
+        return False
+
+    _fake_ax(
+        monkeypatch,
+        {
+            "AXIsProcessTrusted": lambda: True,
+            "AXIsProcessTrustedWithOptions": with_options,
+            "kAXTrustedCheckOptionTargetBundleIdentifier": "target-key",
+            "kAXTrustedCheckTargetAllApplications": "all-apps",
+        },
+    )
+    monkeypatch.setattr(Quartz, "CGPreflightPostEventAccess", lambda: True, raising=False)
+
+    assert switching.trust_report() == {
+        "accessibility": True,
+        "accessibility_all_applications": False,
+        "post_events": True,
+    }
+    assert asked == [{"target-key": "all-apps"}]
+
+
+def test_trust_report_never_asks_macos_to_prompt(monkeypatch):
+    from spacelabel.platform import switching
+
+    asked: list[dict[str, object]] = []
+    _fake_ax(
+        monkeypatch,
+        {
+            "AXIsProcessTrusted": lambda: False,
+            "AXIsProcessTrustedWithOptions": lambda options: asked.append(options) or False,
+            "kAXTrustedCheckOptionTargetBundleIdentifier": "target-key",
+            "kAXTrustedCheckTargetAllApplications": "all-apps",
+        },
+    )
+
+    switching.trust_report()
+
+    assert all(switching._AX_PROMPT_OPTION not in options for options in asked)
+
+
+def test_trust_report_without_the_per_target_constants(monkeypatch):
+    from spacelabel.platform import switching
+
+    _fake_ax(
+        monkeypatch,
+        {
+            "AXIsProcessTrusted": lambda: False,
+            "AXIsProcessTrustedWithOptions": lambda _options: True,
+        },
+    )
+
+    report = switching.trust_report()
+
+    assert report["accessibility"] is False
+    assert report["accessibility_all_applications"] is None
+
+
+def test_trust_report_without_any_accessibility_function(monkeypatch):
+    from spacelabel.platform import switching
+
+    _fake_ax(monkeypatch, {})
+
+    report = switching.trust_report()
+
+    assert report["accessibility"] is None
+    assert report["accessibility_all_applications"] is None
+
+
+def test_loading_ax_functions_binds_both_per_target_constants(monkeypatch):
+    import objc
+
+    from spacelabel.platform import switching
+
+    asked: list[list[str]] = []
+    monkeypatch.setattr(switching, "_AX_FUNCS", {})
+    monkeypatch.setattr(switching, "_AX_LOADED", False)
+    monkeypatch.setattr(objc, "loadBundle", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(objc, "loadBundleFunctions", lambda *_args: None)
+    monkeypatch.setattr(
+        objc,
+        "loadBundleVariables",
+        lambda _bundle, _funcs, specs: asked.append([name for name, _type in specs]),
+    )
+
+    switching._load_ax_functions()
+
+    assert asked
+    assert all(
+        names
+        == [
+            "kAXTrustedCheckOptionTargetBundleIdentifier",
+            "kAXTrustedCheckTargetAllApplications",
+        ]
+        for names in asked
+    )
+
+
+def _fake_post_access(monkeypatch, *, preflight, requests):
+    import Quartz
+
+    monkeypatch.setattr(Quartz, "CGPreflightPostEventAccess", lambda: preflight, raising=False)
+    monkeypatch.setattr(
+        Quartz, "CGRequestPostEventAccess", lambda: requests.append(True) or False, raising=False
+    )
+
+
+_OVERRIDE_AX = {
+    "AXIsProcessTrustedWithOptions": lambda _options: False,
+    "kAXTrustedCheckOptionTargetBundleIdentifier": "target-key",
+    "kAXTrustedCheckTargetAllApplications": "all-apps",
+}
+
+
+def test_override_permission_model_is_detected_by_the_per_target_option(monkeypatch):
+    from spacelabel.platform import switching
+
+    _fake_ax(monkeypatch, {"AXIsProcessTrusted": lambda: True})
+    assert switching.has_override_permission_model() is False
+
+    _fake_ax(monkeypatch, {"AXIsProcessTrusted": lambda: True, **_OVERRIDE_AX})
+    assert switching.has_override_permission_model() is True
+
+
+@pytest.mark.parametrize(("trusted", "expected"), [(True, "granted"), (False, "missing")])
+def test_switch_permission_without_the_override_model_follows_accessibility(
+    monkeypatch, trusted, expected
+):
+    from spacelabel.platform import switching
+
+    requests: list[bool] = []
+    prompts: list[bool] = []
+    _fake_ax(monkeypatch, {"AXIsProcessTrusted": lambda: trusted})
+    _fake_post_access(monkeypatch, preflight=not trusted, requests=requests)
+    monkeypatch.setattr(
+        switching,
+        "accessibility_trusted",
+        lambda *, prompt=False: prompts.append(prompt) or trusted,
+    )
+
+    assert switching.switch_permission(prompt=True).value == expected
+    assert prompts == [True]
+    assert requests == []
+
+
+def test_switch_permission_under_the_full_grant_is_granted(monkeypatch):
+    from spacelabel.platform import switching
+
+    requests: list[bool] = []
+    _fake_ax(monkeypatch, {"AXIsProcessTrusted": lambda: True, **_OVERRIDE_AX})
+    _fake_post_access(monkeypatch, preflight=True, requests=requests)
+
+    assert switching.switch_permission(prompt=True) is switching.SwitchPermission.GRANTED
+    assert requests == []
+
+
+def test_switch_permission_under_a_per_app_grant_is_apps_only(monkeypatch):
+    from spacelabel.platform import switching
+
+    requests: list[bool] = []
+    _fake_ax(monkeypatch, {"AXIsProcessTrusted": lambda: True, **_OVERRIDE_AX})
+    _fake_post_access(monkeypatch, preflight=False, requests=requests)
+
+    assert switching.switch_permission(prompt=True) is switching.SwitchPermission.APPS_ONLY
+    assert requests == []
+
+
+def test_switch_permission_with_no_grant_requests_nothing_under_the_override_model(monkeypatch):
+    from spacelabel.platform import switching
+
+    requests: list[bool] = []
+    _fake_ax(monkeypatch, {"AXIsProcessTrusted": lambda: False, **_OVERRIDE_AX})
+    _fake_post_access(monkeypatch, preflight=False, requests=requests)
+
+    assert switching.switch_permission() is switching.SwitchPermission.MISSING
+    assert switching.switch_permission(prompt=True) is switching.SwitchPermission.MISSING
+    assert requests == []
+
+
+def test_switch_permission_never_shows_the_accessibility_prompt_under_the_override_model(
+    monkeypatch,
+):
+    from spacelabel.platform import switching
+
+    asked: list[dict[str, object]] = []
+    _fake_ax(
+        monkeypatch,
+        {
+            "AXIsProcessTrusted": lambda: False,
+            **_OVERRIDE_AX,
+            "AXIsProcessTrustedWithOptions": lambda options: asked.append(options) or False,
+        },
+    )
+    _fake_post_access(monkeypatch, preflight=False, requests=[])
+
+    switching.switch_permission(prompt=True)
+
+    assert asked == []
