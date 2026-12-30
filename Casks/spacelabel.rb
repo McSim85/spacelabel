@@ -1,11 +1,11 @@
 cask "spacelabel" do
-  version "1.2.1"
+  version "1.2.2"
   # PLACEHOLDER sha256 -> this cask is NOT installable until the first signed-.app
   # release. The release pipeline (publish.yml `update-cask`) PR-bumps `version` + this
   # `sha256` (of the zipped, ad-hoc-signed spacelabel.app asset) when that release is cut;
   # `brew install --cask` only works once THAT bump PR is merged to the default branch.
   # Until then, build + install the bundle locally with `tools/build_app.sh`.
-  sha256 "ec91ac9592e1c92b9891d45109a58ff96aefaf24dd2447d5e038c6ff70558996"
+  sha256 "29ccd182bc80e9559e790f00b795e40ba0744bd4c30894ec981cdf7721cb3a6c"
 
   url "https://github.com/McSim85/spacelabel/releases/download/v#{version}/spacelabel-#{version}.zip"
   name "spacelabel"
