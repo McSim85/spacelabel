@@ -105,7 +105,7 @@ flash spans the window's end (pathological — the bounce is near-instant); (b) 
 degrades to a generic "couldn't switch" — accepted rather than shrinking the interval,
 which would let a longer flash forge a false success (the worse error). The notice replaces
 the stale target-label HUD the debounced `activeSpaceDidChange` refresh leaves up.
-Reconnecting the display (or reordering in Mission Control) restores them. Note the item-O
+Reconnecting the display (or reordering in Mission Control) restores them. Note the
 "ordinal matches
 Desktop-N" guarantee holds for a *clean* topology; a detached-display re-home leaves
 individual Spaces unswitchable regardless.
