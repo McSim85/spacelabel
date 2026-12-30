@@ -3,7 +3,7 @@
 #
 # py2app is a BUILD-time dependency only -- never added to the project's runtime deps
 # (todo/phase-6-blockers.md Tier 1 step 2). This script is used both locally and by the
-# release workflow (.github/workflows): it creates an isolated build venv, builds the
+# CI and release workflows (.github/workflows): it creates an isolated build venv, builds the
 # icon, runs py2app into ./dist, writes the CLI shim, and ad-hoc code-signs the bundle
 # inside-out so the agent process carries the dev.mcsim.spacelabel TCC identity.
 #
@@ -32,8 +32,12 @@ echo "==> isolated build venv ($BUILD_VENV, python $PY_VERSION)"
 # on a pre-existing .venv-build.
 uv venv --clear --python "$PY_VERSION" "$BUILD_VENV"
 # Non-editable install so py2app bundles the built package (not a src/ link), plus the
-# build-time-only py2app. PyObjC + click come in as the project's runtime deps.
-uv pip install --python "$BUILD_VENV/bin/python" "$REPO_ROOT" py2app
+# build-time-only py2app (the `build` dependency group). PyObjC + click come in as the
+# project's runtime deps.
+# --frozen, not --locked: release-please raises the version in pyproject.toml but leaves
+# uv.lock alone, and --locked rejects that difference.
+UV_PROJECT_ENVIRONMENT="$BUILD_VENV" uv sync --frozen --no-editable --group build \
+  --python "$PY_VERSION"
 
 echo "==> icon (generates a placeholder master if none is checked in)"
 "$BUILD_VENV/bin/python" "$REPO_ROOT/tools/make_icon.py" --master "$MASTER" --icns "$ICNS"

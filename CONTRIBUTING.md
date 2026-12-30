@@ -7,22 +7,22 @@ override.
 
 ## Development setup
 
-Requires macOS, [`uv`](https://docs.astral.sh/uv/), and Python 3.11+ (the
+Requires macOS, [`uv`](https://docs.astral.sh/uv/) at least as new as `required-version`
+in `pyproject.toml` (an older one stops with a version message), and Python 3.11+ (the
 reference interpreter is Homebrew `python@3.14`).
 
 ```sh
 git clone https://github.com/McSim85/spacelabel
 cd spacelabel
-uv venv
-uv pip install -e '.[dev]'
+uv sync --frozen --extra dev  # the versions and hashes in uv.lock; the same install CI runs
 pre-commit install            # run the lint/type gates on every commit
 ```
 
 Run the tool from the dev environment:
 
 ```sh
-uv run spacelabel --help
-uv run spacelabel agent --debug
+uv run --frozen spacelabel --help
+uv run --frozen spacelabel agent --debug
 ```
 
 > `uv` is the dev environment. Distribution is the Homebrew cask.
@@ -32,13 +32,40 @@ uv run spacelabel agent --debug
 These are enforced by both `pre-commit` and CI:
 
 ```sh
-uv run ruff check .            # lint
-uv run ruff format --check .   # format
-uv run mypy src                # type-check
-uv run pytest                  # tests
+uv run --frozen ruff check .            # lint
+uv run --frozen ruff format --check .   # format
+uv run --frozen mypy src                # type-check
+uv run --frozen pytest                  # tests
 ```
 
-`ruff format` is the autoformatter — run `uv run ruff format .` to fix style.
+`ruff format` is the autoformatter — run `uv run --frozen ruff format .` to fix style.
+
+## Dependencies, `uv.lock` and the workflows
+
+Every release is built from inputs that the repository pins. Four rules keep it so:
+
+- **`uv.lock` is tracked and changes together with a dependency.** After any change to the
+  dependencies, the `dev` extra, the `build` group or `[tool.uv]` in `pyproject.toml`, run
+  `uv lock` and commit `uv.lock` in the same change. CI relocks and fails when the lock is
+  behind. Installs take the versions and hashes from the lock: CI and the dev setup with
+  `uv sync --frozen --extra dev`, the bundle build (`tools/build_app.sh`) with the `build`
+  group, which holds py2app.
+- **Use `--frozen` with `uv sync` and `uv run`.** release-please raises `version` in
+  `pyproject.toml` when it prepares a release, and it does not touch `uv.lock`, which records
+  the same version for spacelabel itself. So after a release that one line of the lock lags
+  until the next relock: a dependency change, or the weekly lock refresh that
+  `renovate.json` asks Renovate for. A plain `uv run` or `uv sync` rewrites the line on the
+  spot; `--frozen` leaves the lock alone, and `--locked` would fail on the difference. A
+  lock diff that shows only spacelabel's own `version` line is expected: commit it with
+  your change, or drop it with `git restore uv.lock`.
+- **The build tool is pinned too.** `build-constraint-dependencies` in `pyproject.toml` holds
+  the setuptools version and its sha256 for the bundle build and for `uv build`. To move it,
+  change both and run `uv lock`.
+- **Workflow actions are pinned to a full commit**, with the tag in a trailing comment
+  (`uses: owner/action@<40-character commit> # vX.Y.Z`). Renovate keeps the pin and the
+  comment current. **Write rights and tokens sit only in the job that needs them:** every
+  workflow is read-only at its top level, a job that builds holds no write right and no
+  token, and it hands its files to a separate job that attests or uploads.
 
 ## Engineering standards
 
@@ -79,9 +106,9 @@ that logic and are not unit-tested.
 **Local-only verification** (live behavior — cannot run in CI):
 
 ```sh
-uv run spacelabel spaces                 # live CGS reads across displays
-uv run spacelabel label set current "X"  # exercises read_active_space_uuid end-to-end
-uv run spacelabel agent --debug          # menu-bar agent (needs a GUI session)
+uv run --frozen spacelabel spaces                 # live CGS reads across displays
+uv run --frozen spacelabel label set current "X"  # exercises read_active_space_uuid end-to-end
+uv run --frozen spacelabel agent --debug          # menu-bar agent (needs a GUI session)
 spacelabel install && spacelabel status  # LaunchAgent lifecycle
 ```
 

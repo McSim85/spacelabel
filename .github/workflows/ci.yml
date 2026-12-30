@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -12,29 +15,102 @@ concurrency:
 jobs:
   lint-type-test:
     # macOS runner is required: the PyObjC framework wheels are macOS-only.
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
 
       - name: Set up Python
         run: uv python install 3.14
 
-      - name: Create venv and install (with dev extras)
+      - name: Check that uv.lock matches pyproject.toml
+        # A relock may change the project's own version line and nothing else:
+        # release-please raises the version in pyproject.toml and leaves uv.lock alone.
         run: |
-          uv venv
-          uv pip install -e '.[dev]'
+          uv lock
+          git diff --exit-code -I'^version = ' -- uv.lock
+
+      - name: Install from uv.lock (with dev extras)
+        run: uv sync --frozen --extra dev --python 3.14
 
       - name: Ruff (lint)
-        run: uv run ruff check --output-format=github .
+        run: uv run --frozen ruff check --output-format=github .
 
       - name: Ruff (format check)
-        run: uv run ruff format --check .
+        run: uv run --frozen ruff format --check .
 
       - name: mypy (type-check)
-        run: uv run mypy src
+        run: uv run --frozen mypy src
 
       - name: pytest
-        run: uv run pytest
+        run: uv run --frozen pytest
+
+  build-app:
+    runs-on: macos-26
+    outputs:
+      sha256: ${{ steps.zip.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      - name: Install framework Python 3.14
+        run: brew install python@3.14
+
+      - name: Record the build inputs that no file pins
+        run: |
+          set -euo pipefail
+          sw_vers
+          brew --version
+          brew list --versions python@3.14
+          "$(brew --prefix python@3.14)/bin/python3.14" -VV
+          uv --version
+
+      - name: Build + ad-hoc sign spacelabel.app
+        run: |
+          set -euo pipefail
+          SPACELABEL_PY_VERSION="$(brew --prefix python@3.14)/bin/python3.14"
+          export SPACELABEL_PY_VERSION
+          ./tools/build_app.sh
+
+      - name: Zip the bundle (ditto preserves the code signature + symlinks)
+        id: zip
+        run: |
+          set -euo pipefail
+          ditto -c -k --sequesterRsrc --keepParent dist/spacelabel.app spacelabel-ci.zip
+          echo "sha256=$(shasum -a 256 spacelabel-ci.zip | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+
+      - name: Hand the zip to check-app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-zip
+          path: spacelabel-ci.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  check-app:
+    needs: build-app
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-zip
+
+      - name: Check the zip against the digest the build job recorded
+        env:
+          EXPECTED_SHA256: ${{ needs.build-app.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          echo "${EXPECTED_SHA256}  spacelabel-ci.zip" | sha256sum --check
+          unzip -l spacelabel-ci.zip | tail -n 1

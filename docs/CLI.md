@@ -69,7 +69,7 @@ This is exactly what the LaunchAgent's `ProgramArguments` invoke.
 - Logging in agent mode is quiet (`WARNING+`) and goes to the agent log file
   (`~/Library/Logs/spacelabel/agent.log`), **not** stdout.
   Running `spacelabel --debug agent` from a terminal raises the level for that
-  foreground run (useful for development; `uv run spacelabel agent --debug`).
+  foreground run (useful for development; `uv run --frozen spacelabel agent --debug`).
 - **Exit:** `0` on a clean menu **Quit**; non-zero if it crashes. This pairs
   with the LaunchAgent's `KeepAlive={SuccessfulExit:false}` so a deliberate Quit
   stays stopped while a crash is restarted.
@@ -93,8 +93,9 @@ real `$HOME` substituted into the absolute paths, creates
   `spacelabel.app` executable (the running process is inside the bundle) and writes
   *that* absolute path into the plist, so the agent process **is** the bundle and
   Accessibility keys on `dev.mcsim.spacelabel`. Falls back to the
-  source/dev console script beside the interpreter (for `uv pip install -e .` dev
-  installs); **refuses** (exit 1) when neither resolves (a transient runner venv).
+  source/dev console script beside the interpreter (for a dev install from a checkout,
+  `uv sync --frozen --extra dev`); **refuses** (exit 1) when neither resolves (a transient
+  runner venv).
 - **`--no-load`:** write/refresh the plist but don't load it now (load happens at next
   login). Useful in dotfiles bootstrap.
 - **`uninstall` (default = `apt remove`):** removes the LaunchAgent, **keeps** all user
@@ -455,5 +456,5 @@ spacelabel label prune --dry-run
 spacelabel label prune
 
 # Run the agent in the foreground for development
-uv run spacelabel agent --debug
+uv run --frozen spacelabel agent --debug
 ```

@@ -13,14 +13,16 @@ on:
       - main
 
 permissions:
-  contents: write       # create tags + GitHub Release
-  pull-requests: write  # create/update the release PR
+  contents: read
 
 jobs:
   release-please:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write       # create tags + GitHub Release
+      pull-requests: write  # create/update the release PR
     steps:
-      - uses: googleapis/release-please-action@v5
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           # "python" release type: bumps `version = "..."` in pyproject.toml
           # and populates CHANGELOG.md from Conventional Commits.
