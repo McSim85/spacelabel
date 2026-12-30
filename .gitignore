@@ -36,9 +36,6 @@ coverage.xml
 .vscode/
 *.swp
 
-# uv
-uv.lock
-
 # ---- macOS ----
 .DS_Store
 .AppleDouble

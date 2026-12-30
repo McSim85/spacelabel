@@ -163,7 +163,19 @@ brew install --cask spacelabel
 embeds Python.framework + PyObjC + click). `packaging/py2app/` holds the build config.
 The cask ships the prebuilt `.app` from a GitHub release asset.
 
-`uv pip install -e '.[dev]'` is the **dev-only** path — no Accessibility grant, no signed
+**Build inputs.** The bundle is built from `uv.lock`: the build script installs spacelabel,
+its runtime dependencies and py2app (the `build` dependency group) at the locked versions,
+and uv checks every downloaded file against the hash in the lock. The build tool,
+setuptools, is pinned by version and hash in `pyproject.toml`
+(`build-constraint-dependencies`). The workflows pin each action to a full commit and uv to
+an exact version; a job that builds holds no write right and no token, and hands the zip to
+separate jobs that attest and upload it. Two inputs are not pinned: the Homebrew
+`python@3.14` that is embedded as Python.framework, and GitHub's runner image. The build job
+prints their versions into its log. CI runs the same build on every pull request, without
+publishing. A release zip built this way carries a build attestation:
+`gh attestation verify spacelabel-<version>.zip -R McSim85/spacelabel`.
+
+`uv sync --frozen --extra dev` is the **dev-only** path — no Accessibility grant, no signed
 bundle identity. pipx is not supported.
 
 ## 9. Pill clicks under the macOS 27 menu bar

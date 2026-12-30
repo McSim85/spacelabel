@@ -57,6 +57,9 @@ Issues = "https://github.com/McSim85/spacelabel/issues"
 [project.scripts]
 spacelabel = "spacelabel.cli:main"
 
+[dependency-groups]
+build = ["py2app"]
+
 [tool.setuptools]
 package-dir = { "" = "src" }
 
@@ -65,6 +68,12 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 spacelabel = ["py.typed"]
+
+[tool.uv]
+required-version = ">=0.14.0"
+build-constraint-dependencies = [
+  { requirement = "setuptools==84.2.1", hashes = ["sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"] },
+]
 
 # ---------------------------------------------------------------------------
 # ruff — lint + format (CI gate, see .github/workflows/ci.yml)

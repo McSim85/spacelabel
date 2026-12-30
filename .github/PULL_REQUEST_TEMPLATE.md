@@ -12,10 +12,10 @@
 
 ## Checklist
 
-- [ ] `uv run ruff check .` passes
-- [ ] `uv run ruff format --check .` passes
-- [ ] `uv run mypy src` passes
-- [ ] `uv run pytest` passes
+- [ ] `uv run --frozen ruff check .` passes
+- [ ] `uv run --frozen ruff format --check .` passes
+- [ ] `uv run --frozen mypy src` passes
+- [ ] `uv run --frozen pytest` passes
 - [ ] No silent exception handling introduced (see CONTRIBUTING.md)
 - [ ] Commit messages follow Conventional Commits
 - [ ] Architecture changes are noted in the PR description
