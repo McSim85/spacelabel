@@ -106,6 +106,25 @@ agent watches and reloads live.
   window distinguishes "on target, staying" from "on target, about to bounce", so a fresh
   final target is taken as success. The item-O "ordinal matches Desktop-N" guarantee holds
   only for a **clean** topology.
+- **On the macOS 27 menu bar, the menu bar process handles status-item clicks.** It
+  opens a menu assigned to the item itself (the row's views never see the mouse-down)
+  and reports every activation — a click, a trackpad tap, Return or Space — as a
+  mouse-down at the **centre of the item**, with no press position. So while pills take
+  clicks the menu is detached and opened by the app, and a click is placed from the
+  **pointer position** against the **settled item-window frame**
+  (`ButtonsRowView._handle_mediated_click`, `_ItemPlacement`). A click that cannot be
+  placed **opens the menu, never a guessed pill**. Gate on the feature check
+  `menubar.menu_bar_is_mediated()`, never on a version; the older menu bar keeps its
+  click path. The application object must be `menubar.KeyNotingApplication`
+  (`app.create_application()`): it notes Return and Space key-downs, and without it a
+  keyboard activation cannot be told from a click. CI cannot produce these activations:
+  a change to this path needs a click test by hand in the built bundle; the accepted
+  limits are in `docs/ARCHITECTURE.md` §9.
+- **Click-to-switch is not available on macOS 27.3 yet.** Where macOS scopes synthetic
+  input per target app (`switching.has_override_permission_model()`),
+  `switching.switch_permission` checks silently and requests nothing, and a pill click
+  turns click-to-switch off with a visible reason. The Accessibility flow above, its
+  stale-grant detection included, is the macOS 26 flow.
 - **Never hardcode display/Space topology** — discover displays and Spaces at runtime;
   no hardcoded models, resolutions, UUIDs, scales, orientations, or counts. The
   reference machine is for testing only.

@@ -1,7 +1,7 @@
 # spacelabel — Architecture
 
 Contributor essentials distilled from the design history. A change touching any of
-these eight points needs careful thought; one that contradicts them needs a deliberate
+these nine points needs careful thought; one that contradicts them needs a deliberate
 decision, not a quiet override.
 
 ---
@@ -67,6 +67,12 @@ Accessibility grant goes stale after a `brew upgrade --cask spacelabel`. The age
 this via `SecCodeCopySelf` + `SecCodeCopySigningInformation` (Security framework) and
 tells the user to **remove and re-add** the entry — not just re-toggle the stale one.
 
+**That is the macOS 26 flow.** Where macOS scopes synthetic input per target app
+(`switching.has_override_permission_model()`, a feature check; macOS 27.3 does),
+click-to-switch is not available yet: `switching.switch_permission` checks silently and
+requests nothing, and a pill click turns click-to-switch off with a visible reason in the
+dropdown. Nothing is posted.
+
 **Click-to-switch is gated to the active (focused) display.** macOS's "Switch to Desktop N"
 shortcut only reliably switches the Space on the display that currently has focus. An
 off-display pill shows a visible HUD notice instead of failing silently.
@@ -114,8 +120,9 @@ individual Spaces unswitchable regardless.
 
 All three read the same UUID→label store. Toggle with `spacelabel mode <name> --on/--off`.
 
-The pill row and HUD/overlay are **non-activating `NSPanel`s** — click-through, never
-steal focus, float across all Spaces (`CanJoinAllSpaces | Stationary | FullScreenAuxiliary`).
+The HUD and the overlay are **non-activating `NSPanel`s** — click-through, never steal
+focus, float across all Spaces (`CanJoinAllSpaces | Stationary | FullScreenAuxiliary`).
+The pill row is a view inside the status item; how it takes clicks is §9.
 
 Wallpaper mode was removed: it irreversibly clobbers Dynamic/Shuffle wallpapers and there
 is no public API to set a non-active Space's wallpaper.
@@ -158,3 +165,41 @@ The cask ships the prebuilt `.app` from a GitHub release asset.
 
 `uv pip install -e '.[dev]'` is the **dev-only** path — no Accessibility grant, no signed
 bundle identity. pipx is not supported.
+
+## 9. Pill clicks under the macOS 27 menu bar
+
+On macOS 27 the menu bar process handles clicks on status items. Two things follow.
+
+- **It opens a menu assigned to the item itself, and the item's views never see the
+  mouse-down.** So while pills take clicks the menu is detached from the item
+  (`MenuBarItem._sync_menu_attachment`) and the app opens it (`MenuBarItem._pop_up_menu`):
+  on a secondary click, on a click beside the pills, and on keyboard activation.
+- **It reports every activation as a mouse-down at the centre of the item, with no press
+  position.** So a click is placed from the pointer position read when the activation
+  arrives, against the settled frame of the item window
+  (`ButtonsRowView._handle_mediated_click`, `_ItemPlacement`). The frame needs settling:
+  when the display in use changes, AppKit first moves the item window with a guessed
+  origin and corrects it in a separate update.
+
+**A click that cannot be placed opens the menu — never a guessed pill.** That covers a
+pointer still moving when a late activation arrives, a frame that did not settle in time,
+and the first click on a display where the row's position is not known yet.
+
+**Detect this menu bar by feature, never by version.** `menubar.menu_bar_is_mediated()`
+asks once whether `NSStatusItem` responds to `setExpandedInterfaceDelegate:`. Where it
+does not, the menu stays attached and a click is placed from the point the event reports.
+
+**Keyboard activation arrives the same way as a click.** Return or Space on a focused
+status item is reported as the same mouse-down. `KeyNotingApplication` notes the time of
+those key-downs; an activation that follows one, or that arrives while the pointer is
+outside the menu bar or VoiceOver is on, opens the menu.
+
+**Accepted limits:** (a) a click delivered after the button is released is placed where
+the pointer is by then; (b) a click that waits for the row to settle is placed against
+the frame the row settles at; (c) a menu opened from the keyboard gets no key presses,
+and a click closes it.
+
+**Local-only.** These activations come from the menu bar process, and CI cannot produce
+them. The unit tests drive the placement with faked pointer positions, frames and timers.
+A change to this path needs a click test by hand in the built bundle, on each connected
+display (see `CONTRIBUTING.md`).

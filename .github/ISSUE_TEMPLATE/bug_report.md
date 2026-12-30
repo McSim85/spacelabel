@@ -36,7 +36,10 @@ assignees: ""
 ## Diagnostics
 
 <!-- Output of `spacelabel spaces --debug` and, if relevant, the agent log at
-~/Library/Logs/spacelabel/agent.log. Redact anything sensitive. -->
+~/Library/Logs/spacelabel/agent.log. Redact anything sensitive.
+For a problem with pill clicks: run `spacelabel config set log_level DEBUG`, restart the
+agent (it reads the level only at start), reproduce the problem, and include the
+`pill row click` lines of that log. -->
 
 ```text
 
