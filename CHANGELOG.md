@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.2](https://github.com/McSim85/spacelabel/compare/v1.2.1...v1.2.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **menubar:** resolve pill clicks under the macOS 27 menu bar ([#87](https://github.com/McSim85/spacelabel/issues/87)) ([97ec3fe](https://github.com/McSim85/spacelabel/commit/97ec3fe367cf84d7b809657090d7731038fb04cd))
+
+
+### Documentation
+
+* describe macOS 27 pill clicks and correct stale CLAUDE.md facts ([#89](https://github.com/McSim85/spacelabel/issues/89)) ([bf8f54b](https://github.com/McSim85/spacelabel/commit/bf8f54b2b76bacd74192212ccfcb70dd411acf7f))
+
 ## [1.2.1](https://github.com/McSim85/spacelabel/compare/v1.2.0...v1.2.1) (2026-07-23)
 
 
