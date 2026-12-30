@@ -937,3 +937,61 @@ def test_rebuild_menu_appends_disabled_version_footer(tmp_path, monkeypatch):
     footer = items[-1]
     assert str(footer.title()) == f"spacelabel v{__version__}"
     assert footer.isEnabled() is False
+
+
+def _pill_click_delegate(monkeypatch, *, override_model, permission):
+    from spacelabel.agent.app import AppDelegate
+    from spacelabel.model import Space
+    from spacelabel.platform import cgs, switching
+
+    disabled: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(
+        cgs,
+        "enumerate_spaces",
+        lambda **_kwargs: [Space(uuid="U1", display_uuid="D1", id64=7)],
+    )
+    monkeypatch.setattr(switching, "has_override_permission_model", lambda: override_model)
+    monkeypatch.setattr(switching, "switch_permission", lambda *, prompt=False: permission)
+    delegate = AppDelegate.alloc().initWithConfigPath_(None)
+    monkeypatch.setattr(delegate, "_accessibility_reason", lambda: "accessibility reason")
+    monkeypatch.setattr(
+        delegate,
+        "_disable_click_to_switch",
+        lambda reason, *, settings_url=None: disabled.append((reason, settings_url)),
+    )
+    return delegate, disabled
+
+
+@pytest.mark.parametrize("state", ["APPS_ONLY", "MISSING"])
+def test_pill_click_without_a_grant_on_the_override_model_gives_one_reason_and_no_link(
+    monkeypatch, state
+):
+    from spacelabel.agent import app
+    from spacelabel.platform import switching
+
+    delegate, disabled = _pill_click_delegate(
+        monkeypatch, override_model=True, permission=switching.SwitchPermission[state]
+    )
+    posted: list[object] = []
+    monkeypatch.setattr(switching, "post_switch", lambda binding: posted.append(binding) or True)
+
+    delegate._on_pill_clicked("U1", "D1", 0)
+
+    assert disabled == [(app._SWITCH_UNAVAILABLE_REASON, None)]
+    assert "not available on this version of macOS" in app._SWITCH_UNAVAILABLE_REASON
+    assert posted == []
+
+
+def test_pill_click_without_a_grant_on_the_older_model_keeps_the_accessibility_reason(
+    monkeypatch,
+):
+    from spacelabel.agent import app
+    from spacelabel.platform import switching
+
+    delegate, disabled = _pill_click_delegate(
+        monkeypatch, override_model=False, permission=switching.SwitchPermission.MISSING
+    )
+
+    delegate._on_pill_clicked("U1", "D1", 0)
+
+    assert disabled == [("accessibility reason", app._SETTINGS_URL_ACCESSIBILITY)]

@@ -55,6 +55,9 @@ With the pills shown, you can **click a pill to switch to that Space**. It's
 **off by default** and requires a one-time macOS setup (Accessibility + the
 Mission Control "Switch to Desktop N" shortcuts — see [System Settings](#system-settings-to-grant--enable) below).
 
+> **macOS 27.3:** click-to-switch is not available yet. A pill click turns it off with a
+> note in the dropdown. The setup below applies on macOS 26.
+
 ```sh
 spacelabel config set menubar.click_to_switch true
 ```
@@ -136,7 +139,9 @@ Most features need nothing. Two macOS settings matter:
 
 ### For click-to-switch (only if you enable it)
 
-1. **Accessibility** — *System Settings → Privacy & Security → Accessibility* →
+These steps apply on macOS 26. Click-to-switch is not available on macOS 27.3 yet.
+
+1. **Accessibility** (macOS 26) — *System Settings → Privacy & Security → Accessibility* →
    enable the **"spacelabel"** entry. The first pill click prompts for this.
    > With the **cask** (signed `.app`) the entry reads **"spacelabel"** and one grant
    > sticks. It must be **re-granted after a cask upgrade** (ad-hoc cdhash rotates).
