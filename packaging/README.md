@@ -64,5 +64,6 @@ downloads may also hit Gatekeeper quarantine — right-click → Open once, or
 `xattr -dr com.apple.quarantine /Applications/spacelabel.app`.
 
 > **Dev (uv):** the `uv` venv is pinned to the Homebrew interpreter; after a
-> `brew upgrade python` minor bump, recreate it with `uv venv && uv pip install -e '.[dev]'`.
+> `brew upgrade python` minor bump, recreate it with
+> `uv venv --clear && uv sync --frozen --extra dev`.
 > This only affects dev builds — the cask bundles its own interpreter.

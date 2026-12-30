@@ -141,37 +141,50 @@ agent watches and reloads live.
 - **Stdlib-first.** Only third-party deps beyond PyObjC: **`click`**. `rumps` and
   `Pillow` are rejected — don't reintroduce them.
 - Conventional Commits (`feat:`, `fix:`, `docs:`, …).
+- **`uv.lock` is tracked and changes together with a dependency.** After a change to the
+  dependencies, the `dev` extra, the `build` group or `[tool.uv]` in `pyproject.toml`, run
+  `uv lock` and commit both; CI relocks and fails when the lock is behind. release-please
+  raises `version` in `pyproject.toml` but not spacelabel's own `version` line in `uv.lock`,
+  so after a release that line lags until the next relock. A lock diff that shows only that
+  line is expected: commit it with your change or `git restore uv.lock`.
+- **Workflow actions are pinned to a full commit**, tag in a trailing comment
+  (`uses: owner/action@<40-character commit> # vX.Y.Z`); Renovate keeps both current.
+  **Write rights and tokens sit only in the job that needs them:** every workflow is
+  read-only at its top level, and a job that builds holds no write right and no token.
 
 ## Commands
 
-Dev via **`uv`**:
+Dev via **`uv`**, always with `--frozen`: it installs and runs from `uv.lock` (versions and
+hashes) and leaves the lock alone, where a plain `uv run` rewrites the lagging version line.
 
 ```sh
-uv venv
-uv pip install -e '.[dev]'
-pre-commit install                 # once per clone: ruff + mypy on every commit
-uv run ruff check .                # lint
-uv run ruff format --check .       # format check (use `ruff format .` to fix)
-uv run mypy src                    # type-check (strict)
-uv run pytest                      # tests
-uv run spacelabel agent --debug    # run the agent in the foreground
+uv sync --frozen --extra dev                # install from uv.lock; the same install CI runs
+pre-commit install                          # once per clone: ruff + mypy on every commit
+uv run --frozen ruff check .                # lint
+uv run --frozen ruff format --check .       # format check (use `ruff format .` to fix)
+uv run --frozen mypy src                    # type-check (strict)
+uv run --frozen pytest                      # tests
+uv run --frozen spacelabel agent --debug    # run the agent in the foreground
 ```
 
 - **pre-commit** (`.pre-commit-config.yaml`) runs ruff, ruff-format and mypy at commit time,
   only in a clone where `pre-commit install` was run. It does not run the tests; CI does.
-- **CI is macOS-only** (`macos-latest`) — PyObjC framework wheels don't install on
-  Linux, so a Linux runner can't even build the package.
+- **CI's gates run on macOS** (`macos-26`, the image the release build uses) — PyObjC
+  framework wheels don't install on Linux, so a Linux runner can't even build the package.
+  CI also builds the bundle on every pull request, the way the release does, without
+  publishing it.
 - **Distribute as a signed `.app` via a Homebrew cask:** `brew install --cask spacelabel`. Build the bundle with
   `tools/build_app.sh`, which always ad-hoc signs (py2app, build-time only — never a runtime
   dep); the agent process **is** the bundle so Accessibility keys on `dev.mcsim.spacelabel`. The
   cask `binary` stanza puts the same exe on PATH as the `spacelabel` CLI. The dev
-  convenience is `uv` (`uv pip install -e '.[dev]'`) — pipx is no longer supported.
+  convenience is `uv` (`uv sync --frozen --extra dev`) — pipx is no longer supported.
 
 ### Pre-commit checklist (required before every commit)
 
 ```sh
 # 1. Run the full gate suite
-uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest
+uv run --frozen ruff check . && uv run --frozen ruff format --check . && \
+  uv run --frozen mypy src && uv run --frozen pytest
 
 # 2. Run codex review in a loop until no critical findings remain
 git add <changed files>

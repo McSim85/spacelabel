@@ -1,19 +1,23 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"],
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "schedule": ["every weekend"],
   "labels": ["dependencies"],
   "automerge": false,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["every weekend"]
+  },
   "packageRules": [
     {
       "matchManagers": ["pep621"],
       "groupName": "Python dependencies",
-      "description": "pyproject.toml [project].dependencies (click, pyobjc-*)"
+      "description": "pyproject.toml dependencies, extras and dependency groups, with their entries in uv.lock"
     },
     {
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions",
-      "description": "Bump GHA steps to latest version tags"
+      "description": "Workflow actions pinned to a full commit, with the tag in a trailing comment, and the uv version given to setup-uv"
     },
     {
       "matchManagers": ["pre-commit"],

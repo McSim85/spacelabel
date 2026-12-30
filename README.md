@@ -130,7 +130,7 @@ spacelabel completion install   # writes the script to your shell's auto-load di
 > durable (a future follow-on).
 
 **From source (dev)** — a pure-Python wheel for hacking on it
-(`uv pip install -e '.[dev]'`). The cask is the only supported distribution path;
+(`uv sync --frozen --extra dev`). The cask is the only supported distribution path;
 a source install is dev-only and won't get a reliable Accessibility grant.
 
 ## System Settings to grant / enable
@@ -258,9 +258,9 @@ The **nine anchors** are `top-left`, `top`, `top-right`, `left`, `center`,
 See [`CONTRIBUTING.md`](CONTRIBUTING.md). In short:
 
 ```sh
-uv venv
-uv pip install -e '.[dev]'
-uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest
+uv sync --frozen --extra dev
+uv run --frozen ruff check . && uv run --frozen ruff format --check . && \
+  uv run --frozen mypy src && uv run --frozen pytest
 ```
 
 ## License

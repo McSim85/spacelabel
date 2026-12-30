@@ -7,8 +7,7 @@ cask "spacelabel" do
   # Until then, build + install the bundle locally with `tools/build_app.sh`.
   sha256 "ec91ac9592e1c92b9891d45109a58ff96aefaf24dd2447d5e038c6ff70558996"
 
-  url "https://github.com/McSim85/spacelabel/releases/download/v#{version}/spacelabel-#{version}.zip",
-      verified: "github.com/McSim85/spacelabel/"
+  url "https://github.com/McSim85/spacelabel/releases/download/v#{version}/spacelabel-#{version}.zip"
   name "spacelabel"
   desc "Label Spaces (virtual desktops) by their stable UUID, reorder-proof"
   homepage "https://github.com/McSim85/spacelabel"
