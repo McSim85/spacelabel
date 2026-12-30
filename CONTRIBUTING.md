@@ -72,6 +72,9 @@ that logic and are not unit-tested.
 | `test_install.py` | `build_launch_agent`/`render_plist` | pure dict/plist; no launchctl |
 | `test_cli.py` | every command, exit codes 0/1/2/3, stdout=data/stderr=diagnostics | monkeypatched `cgs.*`, `displays.*`, `install.agent_status` |
 | `test_smoke.py` | package import, `--help`/`--version`, locked command tree | click only |
+| `test_menubar_buttons.py` | pill-row layout, hit-testing, click dispatch; click placement under the macOS 27 menu bar | headless `NSView`; faked `NSEvent` (pointer, buttons), item-window frames, clock and timers |
+| `test_switching.py` | "Switch to Desktop N" shortcut parsing; permission classification on both permission models | plain dicts; patched permission checks, nothing is posted |
+| `test_agent_imports.py` | agent modules import and register their classes; the reason a pill click shows without a permission | PyObjC, no window server; patched permission checks |
 
 **Local-only verification** (live behavior — cannot run in CI):
 
@@ -81,6 +84,15 @@ uv run spacelabel label set current "X"  # exercises read_active_space_uuid end-
 uv run spacelabel agent --debug          # menu-bar agent (needs a GUI session)
 spacelabel install && spacelabel status  # LaunchAgent lifecycle
 ```
+
+**Pill clicks are local-only too.** On the macOS 27 menu bar the menu bar process
+delivers them, and no test can stand in for it (`docs/ARCHITECTURE.md` §9). After a
+change to the click path, build the bundle with `tools/build_app.sh`, set `log_level`
+to `DEBUG` (`spacelabel config set log_level DEBUG`; the agent reads it at start), quit
+a running agent (one instance runs at a time), start the bundle and click pills on each
+connected display. Each `pill row click at x=…: pill …` line in
+`~/Library/Logs/spacelabel/agent.log` must name the pill you clicked. Check a secondary
+click too: it must open the menu.
 
 Keep new logic testable without a GUI: put pure work behind a function that takes
 plain data (the way `parse_spaces` sits behind `enumerate_spaces`), and unit-test that.
@@ -97,3 +109,7 @@ plain data (the way `parse_spaces` sits behind `enumerate_spaces`), and unit-tes
 Use the bug-report or feature-request templates. For bugs, include your macOS
 version, whether "Displays have separate Spaces" is on/off, your display setup,
 and any output from `spacelabel spaces --debug`.
+
+For a problem with pill clicks, first set `log_level` to `DEBUG` and restart the agent
+(it reads the level only at start), then reproduce it and include the `pill row click`
+lines from `~/Library/Logs/spacelabel/agent.log`.

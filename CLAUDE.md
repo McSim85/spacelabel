@@ -25,6 +25,7 @@ one-shot CLI action over the same read/store layers.
 ```text
 src/spacelabel/
   cli.py              # click group + main(); dispatches subcommands (heavy imports stay lazy)
+  completion.py       # shell tab-completion: dynamic completers + the `completion install` helper
   logging_setup.py    # setup_logging(mode=...) — the ONE place handlers are attached
   model.py            # dataclasses: Space, Display, Label, Config (+ Menubar/Hud/Overlay config)
   labeling.py         # PURE: title_for / pill_text / assign_ordinals / find_orphans (no I/O, no PyObjC)
@@ -36,9 +37,10 @@ src/spacelabel/
     spaces_plist.py   # com.apple.spaces.plist fallback parser (topology/UUID only; PURE parse_spaces_plist)
     notifications.py  # activeSpaceDidChange + didChangeScreenParameters + debounce
     oslog_handler.py  # OPTIONAL os_log mirror (feature-detected)
+    switching.py      # click-to-switch: the "Switch to Desktop N" chord + permission checks
   agent/
     app.py            # NSApplication accessory app + AppDelegate + run loop (single-instance flock; 1s mtime-poll reload)
-    geometry.py       # PURE: HUD/overlay font math + the nine-anchor placement grid (DESIGN §9.9)
+    geometry.py       # PURE: HUD/overlay font math + the nine-anchor placement grid
     menubar.py menubar item    hud.py transient HUD    overlay.py corner overlay (one per display)
     prefs.py NSOutlineView prefs window
 ```
@@ -56,7 +58,7 @@ agent watches and reloads live.
   only `SLS*`; CoreGraphics re-exports the `CGS*` aliases. Resolve each symbol
   `CGS`-name-then-`SLS`-name; on miss raise the logged **`CGSUnavailableError`** and
   fall back to the spaces-plist parser. Never `CFRelease` a `Copy` result that
-  PyObjC already owns (`already_retained`). **Phase-6-verified on 26.5.1:** symbols
+  PyObjC already owns (`already_retained`). **Verified on macOS 26.5.1:** symbols
   resolve, the PyObjC↔CFArray bridge round-trips, RSS stays flat over 4000 reads
   (`already_retained` correct), forced-nil → plist fallback yields the identical set,
   and every live uuid is persisted in the on-disk plist (uuid reboot-stability
@@ -77,18 +79,17 @@ agent watches and reloads live.
 - **Space *switching* is SIP/Dock-walled** → only via the opt-in Ctrl+N "Switch to
   Desktop N" shortcut + Accessibility, OFF by default; if it can't be confirmed,
   **disable with a visible reason, never silently no-op**.
-  **Phase-6 verified-gotcha:** the grant only binds when the agent runs as the
+  The grant only binds when the agent runs as the
   **signed `.app`** (`dev.mcsim.spacelabel`) — a shared-`python3.x` identity
   (e.g. a dev/uv run) can't be granted, and the **ad-hoc cdhash rotates each release so the grant goes
-  stale on upgrade** (re-grant; stale-grant detection is already implemented). **Multi-display (item O, fixed
-  2026-06-24):** the earlier "fails on secondary displays / ordinal mismatch" framing
-  was **wrong** — the ordinal *does* match macOS's Desktop-N numbering. The real limit
+  stale on upgrade** (re-grant; stale-grant detection is already implemented). **Multi-display:**
+  the ordinal matches macOS's Desktop-N numbering. The limit
   is **focus**: macOS only reliably switches the **active (focused) display's** Space;
   a chord for a Space on another display is a near-silent no-op. So click-to-switch is
   **gated to the active display** (`switching.is_switchable_target`) — off-display pills
   show a visible "only works on the focused display" notice instead of failing silently.
-  And one **ordinal source of truth** (`labeling.assign_ordinals` over
-  `include_unlabelable=True`, counting each display's default desktop) now backs pills,
+  One **ordinal source of truth** (`labeling.assign_ordinals` over
+  `include_unlabelable=True`, counting each display's default desktop) backs pills,
   Preferences, and the switch path.
   **Orphaned-desktop caveat (verified 2026-07-23):** after a display is **disconnected**,
   macOS re-homes its Spaces onto the remaining display (all under one display UUID) but
@@ -104,8 +105,27 @@ agent watches and reloads live.
   **with bounce evidence** (target flashed, or click started on another Space) — a Desktop
   1 no-op with no evidence is a generic "couldn't switch". Irreducible limit: no finite
   window distinguishes "on target, staying" from "on target, about to bounce", so a fresh
-  final target is taken as success. The item-O "ordinal matches Desktop-N" guarantee holds
+  final target is taken as success. The "ordinal matches Desktop-N" guarantee holds
   only for a **clean** topology.
+- **On the macOS 27 menu bar, the menu bar process handles status-item clicks.** It
+  opens a menu assigned to the item itself (the row's views never see the mouse-down)
+  and reports every activation — a click, a trackpad tap, Return or Space — as a
+  mouse-down at the **centre of the item**, with no press position. So while pills take
+  clicks the menu is detached and opened by the app, and a click is placed from the
+  **pointer position** against the **settled item-window frame**
+  (`ButtonsRowView._handle_mediated_click`, `_ItemPlacement`). A click that cannot be
+  placed **opens the menu, never a guessed pill**. Gate on the feature check
+  `menubar.menu_bar_is_mediated()`, never on a version; the older menu bar keeps its
+  click path. The application object must be `menubar.KeyNotingApplication`
+  (`app.create_application()`): it notes Return and Space key-downs, and without it a
+  keyboard activation cannot be told from a click. CI cannot produce these activations:
+  a change to this path needs a click test by hand in the built bundle; the accepted
+  limits are in `docs/ARCHITECTURE.md` §9.
+- **Click-to-switch is not available on macOS 27.3 yet.** Where macOS scopes synthetic
+  input per target app (`switching.has_override_permission_model()`),
+  `switching.switch_permission` checks silently and requests nothing, and a pill click
+  turns click-to-switch off with a visible reason. The Accessibility flow above, its
+  stale-grant detection included, is the macOS 26 flow.
 - **Never hardcode display/Space topology** — discover displays and Spaces at runtime;
   no hardcoded models, resolutions, UUIDs, scales, orientations, or counts. The
   reference machine is for testing only.
@@ -129,7 +149,7 @@ Dev via **`uv`**:
 ```sh
 uv venv
 uv pip install -e '.[dev]'
-pre-commit install                 # auto ruff + mypy on every commit (already set up)
+pre-commit install                 # once per clone: ruff + mypy on every commit
 uv run ruff check .                # lint
 uv run ruff format --check .       # format check (use `ruff format .` to fix)
 uv run mypy src                    # type-check (strict)
@@ -137,12 +157,13 @@ uv run pytest                      # tests
 uv run spacelabel agent --debug    # run the agent in the foreground
 ```
 
-- **pre-commit is installed** locally and mirrors the CI gates.
+- **pre-commit** (`.pre-commit-config.yaml`) runs ruff, ruff-format and mypy at commit time,
+  only in a clone where `pre-commit install` was run. It does not run the tests; CI does.
 - **CI is macOS-only** (`macos-latest`) — PyObjC framework wheels don't install on
   Linux, so a Linux runner can't even build the package.
 - **Distribute as a signed `.app` via a Homebrew cask:** `brew install --cask spacelabel`. Build the bundle with
-  `tools/build_app.sh [--sign]` (py2app, build-time only — never a runtime dep); the
-  agent process **is** the bundle so Accessibility keys on `dev.mcsim.spacelabel`. The
+  `tools/build_app.sh`, which always ad-hoc signs (py2app, build-time only — never a runtime
+  dep); the agent process **is** the bundle so Accessibility keys on `dev.mcsim.spacelabel`. The
   cask `binary` stanza puts the same exe on PATH as the `spacelabel` CLI. The dev
   convenience is `uv` (`uv pip install -e '.[dev]'`) — pipx is no longer supported.
 
@@ -173,9 +194,10 @@ Mocked unit tests run in CI (the suite lives in `tests/`; pure logic sits behind
 functions that take plain data — `parse_spaces`, the config schema, the plist
 parser, the LaunchAgent builder, the CLI with live readers monkeypatched). **Live
 CGS / Spaces / GUI behavior is local-only** — it cannot run on a CI runner (no
-window server, no real displays). The Phase-6 read-only probe verifies the
-load-bearing empirical assumptions on hardware (uuid reboot-stability, flat RSS /
-CF ownership, the PyObjC↔CFArray bridge). See **[`CONTRIBUTING.md`](CONTRIBUTING.md)**
+window server, no real displays). The load-bearing empirical assumptions (uuid
+reboot-stability, flat RSS / CF ownership, the PyObjC↔CFArray bridge) were checked on
+hardware (results under "Hard gotchas"); nothing in CI re-checks them. See
+**[`CONTRIBUTING.md`](CONTRIBUTING.md)**
 for the mock boundary and local-only commands.
 
 ## Don'ts
